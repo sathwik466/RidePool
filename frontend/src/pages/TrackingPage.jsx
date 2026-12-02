@@ -24,6 +24,7 @@ export default function TrackingPage() {
   const [bookingError, setBookingError] = useState('');
 
   const [live, setLive] = useState(null);
+  const [livePolyline, setLivePolyline] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [etaInfo, setEtaInfo] = useState(null);
   const [calculatingEta, setCalculatingEta] = useState(false);
@@ -51,7 +52,7 @@ export default function TrackingPage() {
     };
   }, [bookingId]);
 
-  // Recalculate remaining distance and ETA whenever current location changes
+  // Recalculate remaining distance, ETA, and live route polyline whenever current location changes
   const updateEta = useCallback(async (currLat, currLng, destLat, destLng) => {
     if (!currLat || !currLng || !destLat || !destLng) return;
     setCalculatingEta(true);
@@ -62,12 +63,22 @@ export default function TrackingPage() {
         durationMin: res.durationMin,
         etaTime: formatEtaTime(res.durationMin),
       });
+      if (res.polyline) {
+        setLivePolyline(res.polyline);
+      }
     } catch (err) {
       console.warn('Failed to calculate ETA:', err);
     } finally {
       setCalculatingEta(false);
     }
   }, []);
+
+  // Ensure live route & ETA calculate if live position arrived before booking finished loading
+  useEffect(() => {
+    if (live?.lat && live?.lng && booking?.ride?.destLat && booking?.ride?.destLng && !etaInfo) {
+      updateEta(live.lat, live.lng, booking.ride.destLat, booking.ride.destLng);
+    }
+  }, [live?.lat, live?.lng, booking?.ride?.destLat, booking?.ride?.destLng, etaInfo, updateEta]);
 
   // Update ETA when rider's initial geolocation is ready (for rider view before movement)
   useEffect(() => {
@@ -289,6 +300,7 @@ export default function TrackingPage() {
             }
             live={live}
             polyline={ride.routePolyline}
+            livePolyline={livePolyline}
             height="460px"
           />
         )}

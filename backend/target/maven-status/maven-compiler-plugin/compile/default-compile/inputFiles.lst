@@ -37,7 +37,6 @@ C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\exception\Global
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\dto\TrackingUpdateDto.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\service\UserService.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\service\AdminService.java
-C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\service\OsmService.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\dto\FarePreviewResponse.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\repository\ReviewRepository.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\security\JwtFilter.java
@@ -66,6 +65,7 @@ C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\service\SmsServi
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\controller\UserController.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\dto\UserResponse.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\dto\BookingResponse.java
+C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\service\OlaMapsService.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\model\Role.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\model\User.java
 C:\projects\RidePool\backend\src\main\java\com\ridepool\backend\repository\ChatMessageRepository.java

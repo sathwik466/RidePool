@@ -20,7 +20,6 @@ com\ridepool\backend\model\Review$ReviewBuilder.class
 com\ridepool\backend\model\SosAlert.class
 com\ridepool\backend\repository\UserRepository.class
 com\ridepool\backend\model\Ride.class
-com\ridepool\backend\service\OsmService$RouteResult.class
 com\ridepool\backend\repository\PhoneOtpRepository.class
 com\ridepool\backend\service\EcoService.class
 com\ridepool\backend\model\EmailOtp.class
@@ -44,7 +43,6 @@ com\ridepool\backend\model\EcoTracker.class
 com\ridepool\backend\scheduler\BookingExpiryJob.class
 com\ridepool\backend\service\AdminService.class
 com\ridepool\backend\controller\BookingController.class
-com\ridepool\backend\service\OsmService.class
 com\ridepool\backend\security\UserDetailsServiceImpl.class
 com\ridepool\backend\dto\RideResponse.class
 com\ridepool\backend\service\UserService.class

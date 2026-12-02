@@ -20,7 +20,7 @@ public class RideService {
 
     private final RideRepository rideRepository;
     private final UserRepository userRepository;
-    private final OsmService osmService;
+    private final OlaMapsService olaMapsService;
     private final FareService fareService;
 
     public RideResponse toResponse(Ride ride) {
@@ -55,7 +55,7 @@ public class RideService {
             throw new AppException("Only riders can post rides");
         }
 
-        OsmService.RouteResult route = osmService.getRoute(
+        OlaMapsService.RouteResult route = olaMapsService.getRoute(
                 request.getSourceLat(), request.getSourceLng(),
                 request.getDestLat(), request.getDestLng()
         );
@@ -85,7 +85,7 @@ public class RideService {
     public RideResponse updateRide(Long id, String email, RideRequest request) {
         Ride ride = getOwnedRide(id, email);
 
-        OsmService.RouteResult route = osmService.getRoute(
+        OlaMapsService.RouteResult route = olaMapsService.getRoute(
                 request.getSourceLat(), request.getSourceLng(),
                 request.getDestLat(), request.getDestLng()
         );

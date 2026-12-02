@@ -43,7 +43,7 @@ public class SmartSearchService {
                 .filter(ride -> ride.getAvailableSeats() > 0)
                 .filter(ride -> !womenOnly || ride.isWomenOnly())
                 .filter(ride -> destLat == null || destLng == null
-                        || OsmService.haversineKm(ride.getDestLat(), ride.getDestLng(), destLat, destLng) <= MAX_DEST_PROXIMITY_KM)
+                        || OlaMapsService.haversineKm(ride.getDestLat(), ride.getDestLng(), destLat, destLng) <= MAX_DEST_PROXIMITY_KM)
                 .map(ride -> toMatch(ride, commuterLat, commuterLng))
                 .filter(match -> match.getDetourKm() <= maxDetourKm)
                 .sorted(Comparator.comparing(RideMatch::getMatchScore).reversed())
@@ -58,7 +58,7 @@ public class SmartSearchService {
         String pickupName = ride.getSourceName();
 
         if (commuterLat != null && commuterLng != null) {
-            proximityKm = OsmService.haversineKm(commuterLat, commuterLng, ride.getSourceLat(), ride.getSourceLng());
+            proximityKm = OlaMapsService.haversineKm(commuterLat, commuterLng, ride.getSourceLat(), ride.getSourceLng());
             detourKm = Math.max(0, proximityKm - 1.0);
             pickupLat = ride.getSourceLat();
             pickupLng = ride.getSourceLng();

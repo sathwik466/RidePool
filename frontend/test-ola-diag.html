@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>RideMap Live Route Diag</title></head>
+  <body style="margin:0;padding:16px;background:#fff;">
+    <div id="root"></div>
+    <script type="module">
+      import React, { StrictMode, useEffect, useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import './src/index.css';
+      import RideMap from './src/components/RideMap.jsx';
+      import { fetchRouteEta } from './src/utils/format.js';
+
+      function App() {
+        const [livePoly, setLivePoly] = useState(null);
+        const livePos = { lat: 17.3457, lng: 78.5522 }; // LB Nagar mid-route
+        const destPos = { lat: 17.1964, lng: 78.5972, name: 'CVR College' };
+
+        useEffect(() => {
+          fetchRouteEta(livePos.lat, livePos.lng, destPos.lat, destPos.lng).then((r) => {
+            if (r?.polyline) setLivePoly(r.polyline);
+          });
+        }, []);
+
+        return React.createElement(
+          'div',
+          { style: { width: '680px', display: 'grid', gap: '16px' } },
+          React.createElement(RideMap, {
+            source: { lat: 17.3984, lng: 78.5583, name: 'Uppal' },
+            dest: destPos,
+            live: livePos,
+            livePolyline: livePoly,
+            height: '320px',
+          })
+        );
+      }
+
+      createRoot(document.getElementById('root')).render(
+        React.createElement(StrictMode, null, React.createElement(App))
+      );
+    </script>
+  </body>
+</html>

@@ -1,3 +1,10 @@
+import {
+  OLA_MAPS_BASE_URL,
+  createOlaRequestId,
+  getOlaMapsApiKey,
+  isOlaMapsConfigured,
+} from './olaMaps';
+
 // ✅ All times handled in IST (UTC+5:30)
 
 const IST_OFFSET = 5.5 * 60; // 330 minutes
@@ -48,44 +55,58 @@ export function formatCurrency(amount) {
 }
 
 export async function geocodeSearch(query) {
-  if (!query.trim()) return [];
-  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5`;
-  const res = await fetch(url, {
-    headers: { 'Accept-Language': 'en' },
-  });
-  const data = await res.json();
-  return data.map((item) => ({
-    name: item.display_name,
-    lat: parseFloat(item.lat),
-    lng: parseFloat(item.lon),
-  }));
+  if (!query.trim() || !isOlaMapsConfigured()) return [];
+  try {
+    const apiKey = getOlaMapsApiKey();
+    const url = `${OLA_MAPS_BASE_URL}/places/v1/autocomplete?input=${encodeURIComponent(query)}&api_key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      headers: {
+        'X-Request-Id': createOlaRequestId(),
+      },
+    });
+    if (!res.ok) {
+      console.warn(`Ola Maps autocomplete failed (${res.status} ${res.statusText})`);
+      return [];
+    }
+    const data = await res.json();
+    const predictions = Array.isArray(data?.predictions) ? data.predictions : [];
+    return predictions
+      .filter((item) => item?.geometry?.location?.lat != null && item?.geometry?.location?.lng != null)
+      .slice(0, 5)
+      .map((item) => ({
+        name: item.description || item.structured_formatting?.main_text || 'Selected location',
+        lat: Number(item.geometry.location.lat),
+        lng: Number(item.geometry.location.lng),
+      }));
+  } catch (err) {
+    console.error('Ola Maps autocomplete error:', err);
+    return [];
+  }
 }
 
 export async function reverseGeocode(lat, lng) {
-  try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
-    const res = await fetch(url, {
-      headers: { 'Accept-Language': 'en' },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.display_name) {
-        const addr = data.address;
-        if (addr) {
-          const parts = [
-            addr.road || addr.suburb || addr.neighbourhood,
-            addr.city || addr.town || addr.county,
-            addr.state,
-          ].filter(Boolean);
-          if (parts.length > 0) {
-            return parts.join(', ');
-          }
+  if (isOlaMapsConfigured()) {
+    try {
+      const apiKey = getOlaMapsApiKey();
+      const url = `${OLA_MAPS_BASE_URL}/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        headers: {
+          'X-Request-Id': createOlaRequestId(),
+        },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const first = data?.results?.[0];
+        if (first?.formatted_address) {
+          return first.formatted_address;
         }
-        return data.display_name;
+        if (first?.name) {
+          return first.name;
+        }
       }
+    } catch (err) {
+      console.error('Ola Maps reverse geocoding error:', err);
     }
-  } catch (err) {
-    console.error('Reverse geocoding error:', err);
   }
   return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
@@ -104,28 +125,54 @@ export function haversineDistanceKm(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function extractMetricValue(metric) {
+  if (typeof metric === 'number') return metric;
+  if (metric && typeof metric.value === 'number') return metric.value;
+  return null;
+}
+
+function extractPolyline(route) {
+  if (!route) return null;
+  if (typeof route.overview_polyline === 'string') return route.overview_polyline;
+  if (typeof route.overview_polyline?.points === 'string') return route.overview_polyline.points;
+  if (typeof route.geometry === 'string') return route.geometry;
+  return null;
+}
+
 export async function fetchRouteEta(srcLat, srcLng, destLat, destLng) {
-  try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${srcLng},${srcLat};${destLng},${destLat}?overview=false`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.routes && data.routes.length > 0) {
-        const route = data.routes[0];
-        const distanceKm = Number((route.distance / 1000).toFixed(1));
-        const durationMin = Math.max(1, Math.round(route.duration / 60));
-        return { distanceKm, durationMin };
+  if (isOlaMapsConfigured()) {
+    try {
+      const apiKey = getOlaMapsApiKey();
+      const url = `${OLA_MAPS_BASE_URL}/routing/v1/directions?origin=${srcLat},${srcLng}&destination=${destLat},${destLng}&overview=full&steps=false&api_key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'X-Request-Id': createOlaRequestId(),
+        },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const route = data?.routes?.[0];
+        const leg = route?.legs?.[0];
+        const distanceMeters = extractMetricValue(route?.distance) ?? extractMetricValue(leg?.distance);
+        const durationSeconds = extractMetricValue(route?.duration) ?? extractMetricValue(leg?.duration);
+        if (distanceMeters != null && durationSeconds != null) {
+          const distanceKm = Number((distanceMeters / 1000).toFixed(1));
+          const durationMin = Math.max(1, Math.round(durationSeconds / 60));
+          const polyline = extractPolyline(route);
+          return { distanceKm, durationMin, polyline };
+        }
       }
+    } catch (err) {
+      console.warn('Ola Maps routing fetch failed, falling back to haversine:', err);
     }
-  } catch (err) {
-    console.warn('OSRM routing fetch failed, falling back to haversine:', err);
   }
 
   // Fallback: Haversine with 1.3 road detour factor and 35 km/h average traffic speed
   const straightKm = haversineDistanceKm(srcLat, srcLng, destLat, destLng);
   const roadKm = Number((straightKm * 1.3).toFixed(1));
   const estMin = Math.max(1, Math.round((roadKm / 35) * 60));
-  return { distanceKm: roadKm, durationMin: estMin };
+  return { distanceKm: roadKm, durationMin: estMin, polyline: null };
 }
 
 export function formatEtaTime(durationMin) {

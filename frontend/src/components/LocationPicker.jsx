@@ -1,36 +1,16 @@
-import { useEffect, useState } from 'react';
-import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
-import L from 'leaflet';
+import { useEffect, useRef, useState } from 'react';
 import { geocodeSearch, reverseGeocode } from '../utils/format';
+import {
+  OLA_LIGHT_STYLE_URL,
+  createIsolatedMapNode,
+  createOlaMapsClient,
+  getFatalOlaMapError,
+  isOlaMapsConfigured,
+  stripOsmAttribution,
+} from '../utils/olaMaps';
 import { MapPin, Search, Navigation, Loader2 } from 'lucide-react';
 
-const defaultIcon = L.icon({
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-});
-L.Marker.prototype.options.icon = defaultIcon;
-
-function MapClickHandler({ onPick }) {
-  useMapEvents({
-    click(e) {
-      onPick(e.latlng.lat, e.latlng.lng);
-    },
-  });
-  return null;
-}
-
-function MapCenterUpdater({ center }) {
-  const map = useMap();
-  useEffect(() => {
-    if (center && center[0] && center[1]) {
-      map.setView(center, 14);
-    }
-  }, [center[0], center[1], map]);
-  return null;
-}
+const DEFAULT_COORDS = [17.385, 78.4867]; // [lat, lng]
 
 export default function LocationPicker({
   label,
@@ -43,6 +23,16 @@ export default function LocationPicker({
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState('');
+
+  const mapContainerRef = useRef(null);
+  const olaClientRef = useRef(null);
+  const mapRef = useRef(null);
+  const markerRef = useRef(null);
+  const pickFromMapRef = useRef(null);
+
+  const configured = isOlaMapsConfigured();
 
   // Sync query input if value changed externally
   useEffect(() => {
@@ -51,9 +41,8 @@ export default function LocationPicker({
     }
   }, [value?.name]);
 
-  const center = value
-    ? [value.lat, value.lng]
-    : defaultCenter ?? [17.385, 78.4867];
+  const centerLat = value?.lat ?? defaultCenter?.[0] ?? DEFAULT_COORDS[0];
+  const centerLng = value?.lng ?? defaultCenter?.[1] ?? DEFAULT_COORDS[1];
 
   useEffect(() => {
     if (!query.trim() || query === value?.name) {
@@ -78,9 +67,135 @@ export default function LocationPicker({
       onChange({ name, lat, lng });
       setQuery(name);
     } catch {
-      onChange({ name: `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lat, lng });
+      const fallback = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      onChange({ name: fallback, lat, lng });
+      setQuery(fallback);
     }
   };
+
+  pickFromMapRef.current = pickFromMap;
+
+  // Initialize Ola Maps instance once (isolated DOM node prevents React StrictMode collisions)
+  useEffect(() => {
+    const parentEl = mapContainerRef.current;
+    if (!configured || !parentEl) return;
+
+    let disposed = false;
+    setMapError('');
+
+    const mapEl = createIsolatedMapNode(parentEl);
+    const olaMaps = createOlaMapsClient();
+    olaClientRef.current = olaMaps;
+    let resizeObserver = null;
+
+    (async () => {
+      try {
+        const map = await olaMaps.init({
+          style: OLA_LIGHT_STYLE_URL,
+          container: mapEl,
+          center: [centerLng, centerLat],
+          zoom: 13,
+        });
+        if (disposed) {
+          map?.remove();
+          mapEl.remove();
+          return;
+        }
+        mapRef.current = map;
+        stripOsmAttribution(mapEl);
+        try {
+          const nav = olaMaps.addNavigationControls({ showCompass: false });
+          map.addControl(nav, 'top-right');
+        } catch {
+          // Optional navigation control
+        }
+
+        const markLoaded = () => {
+          if (disposed) return;
+          setMapError('');
+          stripOsmAttribution(mapEl);
+          map.resize();
+        };
+
+        if (map.isStyleLoaded()) {
+          markLoaded();
+        } else {
+          map.once('load', markLoaded);
+        }
+
+        requestAnimationFrame(() => {
+          if (!disposed) map.resize();
+        });
+
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(() => {
+            if (!disposed) map.resize();
+          });
+          resizeObserver.observe(parentEl);
+        }
+
+        map.on('click', (e) => {
+          if (e?.lngLat) {
+            pickFromMapRef.current?.(e.lngLat.lat, e.lngLat.lng);
+          }
+        });
+        map.on('error', (err) => {
+          console.warn('Ola Maps error:', err?.error || err);
+          if (disposed) return;
+          const fatalMsg = getFatalOlaMapError(err);
+          if (fatalMsg) {
+            setMapError(fatalMsg);
+          }
+        });
+        setMapReady(true);
+      } catch (err) {
+        console.error('Failed to initialize Ola Maps:', err);
+        if (!disposed) {
+          setMapError(err?.message || 'Failed to initialize Ola Maps.');
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      setMapReady(false);
+      resizeObserver?.disconnect();
+      markerRef.current?.remove();
+      markerRef.current = null;
+      mapRef.current?.remove();
+      mapRef.current = null;
+      mapEl.remove();
+    };
+  }, [configured]);
+
+  // Sync marker & viewport when value or defaultCenter changes
+  useEffect(() => {
+    const map = mapRef.current;
+    const olaMaps = olaClientRef.current;
+    if (!mapReady || !map || !olaMaps) return;
+
+    if (value?.lat != null && value?.lng != null) {
+      if (!markerRef.current) {
+        markerRef.current = olaMaps
+          .addMarker({ color: '#059669', anchor: 'bottom' })
+          .setLngLat([value.lng, value.lat])
+          .addTo(map);
+      } else {
+        markerRef.current.setLngLat([value.lng, value.lat]);
+      }
+      map.flyTo({ center: [value.lng, value.lat], zoom: 14, essential: true });
+    } else {
+      markerRef.current?.remove();
+      markerRef.current = null;
+      if (defaultCenter?.[0] != null && defaultCenter?.[1] != null) {
+        map.flyTo({
+          center: [defaultCenter[1], defaultCenter[0]],
+          zoom: 13,
+          essential: true,
+        });
+      }
+    }
+  }, [mapReady, value?.lat, value?.lng, defaultCenter?.[0], defaultCenter?.[1]]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -143,9 +258,9 @@ export default function LocationPicker({
           onChange={(e) => setQuery(e.target.value)}
         />
         {results.length > 0 && (
-          <ul className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+          <ul className="absolute z-20 mt-1 max-h-40 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
             {results.map((r) => (
-              <li key={`${r.lat}-${r.lng}`}>
+              <li key={`${r.lat}-${r.lng}-${r.name}`}>
                 <button
                   type="button"
                   className="w-full px-3 py-2 text-left text-sm hover:bg-brand-50"
@@ -170,16 +285,22 @@ export default function LocationPicker({
         </p>
       )}
 
-      <div className="h-48 overflow-hidden rounded-lg border border-slate-200 shadow-inner">
-        <MapContainer center={center} zoom={13} className="h-full w-full">
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <MapCenterUpdater center={center} />
-          <MapClickHandler onPick={pickFromMap} />
-          {value && <Marker position={[value.lat, value.lng]} />}
-        </MapContainer>
+      <div className="relative h-48 overflow-hidden rounded-lg border border-slate-200 shadow-inner bg-slate-100">
+        {configured ? (
+          <>
+            <div ref={mapContainerRef} className="h-full w-full" />
+            {mapError && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100/95 p-4 text-center text-xs text-red-600">
+                {mapError}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center p-4 text-center text-xs text-slate-500">
+            Configure <code className="mx-1 rounded bg-slate-200 px-1 py-0.5">VITE_OLA_MAPS_API_KEY</code> in{' '}
+            <code className="mx-1 rounded bg-slate-200 px-1 py-0.5">frontend/.env</code> to load Ola Maps.
+          </div>
+        )}
       </div>
       {searching && <p className="text-xs text-slate-400">Searching...</p>}
     </div>

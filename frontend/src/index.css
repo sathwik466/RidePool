@@ -32,6 +32,28 @@
   }
 }
 
-.leaflet-container {
+.maplibregl-map {
+  width: 100%;
+  height: 100%;
   z-index: 0;
+}
+
+.maplibregl-popup {
+  z-index: 10;
+}
+
+#osm-link,
+.maplibregl-ctrl-attrib-inner a[href*="openstreetmap.org"] {
+  display: none !important;
+}
+
+@keyframes ola-live-pulse {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(5, 150, 105, 0.8);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(5, 150, 105, 1);
+    transform: scale(1.06);
+  }
 }
